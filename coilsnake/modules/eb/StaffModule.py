@@ -98,25 +98,56 @@ class StaffModule(EbModule):
 
         self.read_staff_chars(yml_data)
 
-    def read_text_line_from_project(self, byte, line, mapping, height):
+    @staticmethod
+    def staff_text_location(line_number):
+        if line_number is None:
+            return '{}.md'.format(STAFF_TEXT_FILE_NAME)
+        return '{}.md, line {}'.format(STAFF_TEXT_FILE_NAME, line_number)
+
+    def read_text_line_from_project(self, byte, line, mapping, height, kind='', line_number=None):
         self.data.append(byte)
 
         if not line:
             line = ' '
 
         for char in line:
-            self.data.append(mapping[char])
+            try:
+                self.data.append(mapping[char])
+            except KeyError as e:
+                raise InvalidUserDataError(
+                    'Invalid character \'{}\' in {} staff text \'{}\' ({}). Only characters listed as '
+                    'Type \'{}\' in {}.yml can be used.'.format(
+                        char, kind or 'this', line, self.staff_text_location(line_number),
+                        kind or 'small/big', STAFF_CHARS_FILE_NAME
+                    )
+                ) from e
 
         self.data.append(CONTROL_END_OF_LINE)
         self.height += height
 
-    def read_small_line_from_project(self, line):
-        self.read_text_line_from_project(CONTROL_SMALL, line, self.small, HEIGHT_SMALL)
+    def read_small_line_from_project(self, line, line_number=None):
+        self.read_text_line_from_project(CONTROL_SMALL, line, self.small, HEIGHT_SMALL, 'small', line_number)
 
-    def read_big_line_from_project(self, line):
-        self.read_text_line_from_project(CONTROL_BIG, line, self.big, HEIGHT_BIG)
+    def read_big_line_from_project(self, line, line_number=None):
+        self.read_text_line_from_project(CONTROL_BIG, line, self.big, HEIGHT_BIG, 'big', line_number)
 
-    def read_space_from_project(self, how_much):
+    def read_space_from_project(self, how_much, line_number=None):
+        try:
+            how_much = int(how_much)
+        except ValueError as e:
+            raise InvalidUserDataError(
+                'Invalid space \'> {}\' ({}) - expected a whole number of lines.'.format(
+                    how_much, self.staff_text_location(line_number)
+                )
+            ) from e
+
+        if not 0 <= how_much <= 0xff:
+            raise InvalidUserDataError(
+                'Invalid space \'> {}\' ({}) - should be between 0 and {}.'.format(
+                    how_much, self.staff_text_location(line_number), 0xff
+                )
+            )
+
         if how_much == 0: # Ignore zero-sized space
             return
 
@@ -124,11 +155,12 @@ class StaffModule(EbModule):
         self.data.append(how_much)
         self.height += HEIGHT_SMALL * how_much
 
-    def read_keyword_from_project(self, keyword):
+    def read_keyword_from_project(self, keyword, line_number=None):
         if keyword not in KEYWORD_BYTE_HEIGHT:
             raise InvalidUserDataError(
-                'Invalid keyword={} in {}.yml - should be one of {}.'.format(
-                    keyword, name, KEYWORD_BYTE_HEIGHT.keys()
+                'Invalid line \'{}\' ({}) - lines must start with \'#\' (small text), \'-\' (big text) '
+                'or \'>\' (space), or be one of the keywords: {}.'.format(
+                    keyword, self.staff_text_location(line_number), ', '.join(sorted(KEYWORD_BYTE_HEIGHT))
                 )
             )
 
@@ -139,32 +171,36 @@ class StaffModule(EbModule):
     def read_staff_text_from_project(self, resource_open):
         with resource_open(STAFF_TEXT_FILE_NAME, 'md', True) as f:
             line = f.readline()
+            line_number = 1
 
             while line:
                 line = line.strip()
 
                 if not line:
                     line = f.readline()
+                    line_number += 1
                     continue
 
                 text = line[1:].lstrip()
                 mark = line[0]
+                current_line = line_number
                 line = f.readline()
+                line_number += 1
 
                 if mark == '>':
-                    self.read_space_from_project(int(text))
+                    self.read_space_from_project(text, current_line)
                 elif mark not in ['#', '-']:
-                    self.read_keyword_from_project(mark + text)
+                    self.read_keyword_from_project(mark + text, current_line)
                 elif len(text) > SCREEN_WIDTH_IN_TILES:
                     raise InvalidUserDataError(
-                        'Text \'{}\' is too long - must have at most {} characters'.format(
-                            text, SCREEN_WIDTH_IN_TILES
+                        'Text \'{}\' ({}) is too long - must have at most {} characters'.format(
+                            text, self.staff_text_location(current_line), SCREEN_WIDTH_IN_TILES
                         )
                     )
                 elif mark == '#':
-                    self.read_small_line_from_project(text)
+                    self.read_small_line_from_project(text, current_line)
                 else:
-                    self.read_big_line_from_project(text)
+                    self.read_big_line_from_project(text, current_line)
 
         self.data.append(CONTROL_END_OF_STAFF)
 
