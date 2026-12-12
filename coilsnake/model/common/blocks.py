@@ -262,6 +262,9 @@ class AllocatableBlock(Block):
 
     def deallocate(self, range):
         check_range_validity(range, self.size)
+        # SNES-specific and (Ex)HiROM-specific
+        if range[0] >> 16 != range[1] >> 16:
+            raise InvalidArgumentError(f"Range ({range[0]:#x}, {range[1]:#x}) crosses a bank boundary!")
 
         # Unallocated ranges should never overlap; otherwise we may write
         # multiple pieces of data to the same addresses!
@@ -273,9 +276,9 @@ class AllocatableBlock(Block):
         # Checking these variables as booleans is safe here, because unallocated_ranges only contains tuples of length 2.
         # Sequences (including tuples) are truthy if they aren't empty.
         if previous_range and (range[0] <= previous_range[1]):
-            raise InvalidArgumentError(f"Range {range} overlaps with existing unallocated range {previous_range}!")
+            raise InvalidArgumentError(f"Range ({range[0]:#x}, {range[1]:#x}) overlaps with existing unallocated range ({previous_range[0]:#x}, {previous_range[1]:#x})!")
         if next_range and (next_range[0] <= range[1]):
-            raise InvalidArgumentError(f"Range {range} overlaps with existing unallocated range {next_range}!")
+            raise InvalidArgumentError(f"Range ({range[0]:#x}, {range[1]:#x}) overlaps with existing unallocated range ({next_range[0]:#x}, {next_range[1]:#x})!")
 
         # Attach contiguous unallocated ranges if possible (not across banks)
         # This is kinda SNES specific, and (Ex)HiROM specific... but this is an
