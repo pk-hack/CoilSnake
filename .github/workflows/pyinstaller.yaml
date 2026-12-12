@@ -7,20 +7,20 @@ on:
 
 jobs:
   build:
-    runs-on: windows-latest
+    runs-on: windows-2022
     steps:
     - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0 # setuptools-scm uses tags and commit counts to set the version
     - uses: actions/setup-python@v5
       with:
         python-version: '3.8'
         cache: 'pip' # caching pip dependencies
         architecture: 'x86'
-    - name: Install requirements
-      run: pip install -r requirements.txt
-    - name: Write build Git commit info
-      run: python set_git_commit.py --write
     - name: Build CoilSnake
-      run: python setup.py install
+      run: pip install .
+    - name: Install PyInstaller
+      run: pip install pyinstaller
     - name: Build .exe
       run: python setup_exe.py
     - name: Rename .exe
